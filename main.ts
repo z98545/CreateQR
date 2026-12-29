@@ -1,10 +1,10 @@
 import { drawingToPng, drawingToSvg, encodeCode, type CodeFormat, type QrLevel } from "./codes";
 
-const FORMATS: Record<CodeFormat, { label: string; hint: string; sample: string }> = {
-  qr: { label: "QRコード", hint: "URL・日本語・長い文字列に対応", sample: "https://example.com/menu" },
-  ean13: { label: "JAN（EAN-13）", hint: "数字12桁（チェックデジット自動）または13桁", sample: "490123456789" },
-  code128: { label: "Code128", hint: "半角英数字・記号", sample: "ITEM-2026-0042" },
-  code39: { label: "Code39", hint: "英大文字・数字・- . $ / + % スペース", sample: "A-1024" },
+const FORMATS: Record<CodeFormat, { label: string; hint: string; sample: string; placeholder: string }> = {
+  qr: { label: "QRコード", hint: "URL・日本語・長い文字列に対応", sample: "", placeholder: "URLや文字を入力" },
+  ean13: { label: "JAN（EAN-13）", hint: "数字12桁（チェックデジット自動）または13桁", sample: "", placeholder: "例: 490123456789" },
+  code128: { label: "Code128", hint: "半角英数字・記号", sample: "", placeholder: "例: ITEM-2026-0042" },
+  code39: { label: "Code39", hint: "英大文字・数字・- . $ / + % スペース", sample: "", placeholder: "例: A-1024" },
 };
 const SIZES = { s: { qr: 4, bar: 2 }, m: { qr: 8, bar: 3 }, l: { qr: 12, bar: 5 } };
 
@@ -50,6 +50,7 @@ function render() {
   const text = state.texts[state.format];
   if (input.value !== text) input.value = text;
   input.rows = state.format === "qr" ? 4 : 2;
+  input.placeholder = info.placeholder;
   hint.textContent = info.hint + (state.format === "qr" ? ` ・ ${text.length}文字` : "");
   title.textContent = info.label;
   qrOpts.hidden = state.format !== "qr";
@@ -59,8 +60,9 @@ function render() {
   setPressed("size", state.size);
 
   const r = current();
+  const empty = text.length === 0;
   pngBtn.disabled = svgBtn.disabled = !r.ok;
-  input.setAttribute("aria-invalid", String(!r.ok));
+  input.setAttribute("aria-invalid", String(!r.ok && !empty));
   if (r.ok) {
     const s = scale();
     preview.innerHTML = drawingToSvg(r.drawing, 1)
@@ -68,6 +70,7 @@ function render() {
       .replace(/ width="[\d.]+" height="[\d.]+"/, "");
     preview.className = "canvas " + (state.format === "qr" ? "is-qr" : "is-bar");
     errorBox.hidden = true;
+    errorBox.className = "";
     dims.textContent = `${Math.round(r.drawing.width * s)} × ${Math.round(r.drawing.height * s)} px`;
     const cleaned = text.replace(/[\s-]/g, "");
     checkNote.hidden = !(state.format === "ean13" && r.drawing.encoded !== cleaned);
@@ -76,7 +79,8 @@ function render() {
     preview.innerHTML = "";
     preview.className = "canvas is-empty";
     errorBox.hidden = false;
-    errorBox.textContent = r.error;
+    errorBox.className = empty ? "is-placeholder" : "";
+    errorBox.textContent = empty ? "内容を入力すると、ここにコードが表示されます。" : r.error;
     dims.textContent = "";
     checkNote.hidden = true;
   }
