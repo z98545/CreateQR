@@ -1,0 +1,982 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>QR・バーコード作成</title>
+<style>
+  :root {
+    --bg: #f7f7f8; --fg: #18181b; --muted: #52525b; --card: #ffffff; --border: #e4e4e7;
+    --primary: #3f46b8; --primary-fg: #ffffff; --error: #b91c1c; --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #18181b; --fg: #fafafa; --muted: #a1a1aa; --card: #27272a; --border: #3f3f46;
+      --primary: #8b93f5; --primary-fg: #15172b; --error: #fca5a5; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+    font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif; }
+  main { max-width: 72rem; margin-inline: auto; padding: 1.5rem 1rem; }
+  h1 { font-size: 1.25rem; margin: 0 0 1.5rem; display: flex; align-items: center; gap: .6rem; }
+  h1 .mark { inline-size: 2.25rem; block-size: 2.25rem; border-radius: 8px; background: var(--primary);
+    display: inline-grid; place-items: center; }
+  h1 .mark svg { inline-size: 1.25rem; block-size: 1.25rem; fill: var(--primary-fg); }
+  .layout { display: grid; gap: 1.5rem; }
+  @media (min-width: 900px) { .layout { grid-template-columns: minmax(0, 22rem) minmax(0, 1fr); } }
+  .settings { display: flex; flex-direction: column; gap: 1.25rem; }
+  fieldset { border: 0; margin: 0; padding: 0; }
+  legend, label.title { font-size: .875rem; font-weight: 600; margin-block-end: .5rem; display: block; padding: 0; }
+  .grid { display: grid; gap: .4rem; }
+  .g2 { grid-template-columns: repeat(2, 1fr); } .g3 { grid-template-columns: repeat(3, 1fr); } .g4 { grid-template-columns: repeat(4, 1fr); }
+  button { font: inherit; font-size: .875rem; cursor: pointer; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--card); color: var(--fg); padding: .55rem .6rem; }
+  button:hover { border-color: var(--primary); }
+  button[aria-pressed="true"], button.primary { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  textarea { inline-size: 100%; font: inherit; font-family: ui-monospace, Consolas, monospace; font-size: .95rem;
+    padding: .6rem; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--fg); resize: vertical; }
+  textarea[aria-invalid="true"] { border-color: var(--error); }
+  .hint { font-size: .875rem; color: var(--muted); margin: .4rem 0 0; }
+  .switch { display: flex; align-items: center; gap: .6rem; font-size: .9rem; }
+  .switch input { inline-size: 1.1rem; block-size: 1.1rem; accent-color: var(--primary); }
+  .panel { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 1.25rem;
+    display: flex; flex-direction: column; gap: 1rem; min-inline-size: 0; }
+  .panel-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .5rem; }
+  .panel-head h2 { font-size: 1rem; margin: 0; }
+  #dims { font-size: .875rem; color: var(--muted); margin: 0; }
+  .stage { min-block-size: 18rem; display: grid; place-items: center; background: #fff; border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 1.5rem; }
+  .canvas { inline-size: 100%; }
+  .canvas.is-qr { max-inline-size: 22rem; } .canvas.is-bar { max-inline-size: 34rem; } .canvas.is-empty { display: none; }
+  .canvas svg { display: block; inline-size: 100%; block-size: auto; }
+  #error { color: #b91c1c; font-size: .9rem; text-align: center; max-inline-size: 24rem; margin: 0; }
+  #check-note { margin: 0; font-size: .9rem; }
+  .actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+  .actions button { padding: .6rem 1rem; }
+  .sr-only { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  @media (forced-colors: active) { button[aria-pressed="true"] { outline: 2px solid Highlight; } }
+</style>
+</head>
+<body>
+<main>
+  <h1><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 3h8v8H3zm2 2v4h4V5zm8-2h8v8h-8zm2 2v4h4V5zM3 13h8v8H3zm2 2v4h4v-4zm8-2h2v2h-2zm2 2h2v2h-2zm-2 2h2v2h-2zm4 0h2v4h-4v-2h2zm0-4h2v2h-2z"/></svg></span>QR・バーコード作成</h1>
+  <div class="layout">
+    <section class="settings" aria-label="作成の設定">
+      <fieldset>
+        <legend>種類</legend>
+        <div class="grid g2">
+          <button type="button" data-group="format" data-value="qr">QRコード</button>
+          <button type="button" data-group="format" data-value="ean13">JAN（EAN-13）</button>
+          <button type="button" data-group="format" data-value="code128">Code128</button>
+          <button type="button" data-group="format" data-value="code39">Code39</button>
+        </div>
+      </fieldset>
+      <div>
+        <label class="title" for="content">内容</label>
+        <textarea id="content" rows="4" aria-describedby="hint error"></textarea>
+        <p id="hint" class="hint"></p>
+      </div>
+      <fieldset id="qr-options">
+        <legend>誤り訂正レベル</legend>
+        <div class="grid g4">
+          <button type="button" data-group="level" data-value="L">L 7%</button>
+          <button type="button" data-group="level" data-value="M">M 15%</button>
+          <button type="button" data-group="level" data-value="Q">Q 25%</button>
+          <button type="button" data-group="level" data-value="H">H 30%</button>
+        </div>
+      </fieldset>
+      <div id="bar-options" class="switch" hidden>
+        <input type="checkbox" id="show-text" checked>
+        <label for="show-text">バーコードの下に文字を表示</label>
+      </div>
+      <fieldset>
+        <legend>画像サイズ</legend>
+        <div class="grid g3">
+          <button type="button" data-group="size" data-value="s">小</button>
+          <button type="button" data-group="size" data-value="m">中</button>
+          <button type="button" data-group="size" data-value="l">大</button>
+        </div>
+      </fieldset>
+    </section>
+    <section class="panel" aria-labelledby="preview-title">
+      <div class="panel-head"><h2 id="preview-title">QRコード</h2><p id="dims"></p></div>
+      <div class="stage">
+        <div id="preview" class="canvas"></div>
+        <p id="error" role="alert" hidden></p>
+      </div>
+      <p id="check-note" hidden></p>
+      <div class="actions">
+        <button type="button" id="save-png" class="primary">PNGで保存</button>
+        <button type="button" id="save-svg">SVGで保存</button>
+      </div>
+    </section>
+  </div>
+  <p id="status" class="sr-only" role="status" aria-live="polite"></p>
+</main>
+<script>
+/* QR・バーコード作成 — 外部ライブラリ不要の単一ファイル版 */
+(() => {
+  var __defProp = Object.defineProperty;
+  var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+  var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
+
+  // glyphs.ts
+  var GLYPH_W = 13;
+  var GLYPH_H = 27;
+  var GLYPH_ASCENT = 21;
+  var HEX_PER_ROW = 4;
+  var DATA = "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006000600060006000600060006000600060006000600000000000600060006000000000000000000000000000000000000000000000019801980198019801980198000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000c600c400cc008c0fff0fff0198011803101ffe1ffe0230062006600660000000000000000000000000000000000000000000400040004001f803fc074406400640074003e000fc004e00460046044e07fc01f80040004000400000000000000000000000000000000007000cc00840184008400cc0078e007001c00e1c00220063006300630022001c0000000000000000000000000000000000000000000001e003f00300020003000300038007c004c30c630c330c1e0c0e0e1e07fe03e300000000000000000000000000000000000000000000006000600060006000600060000000000000000000000000000000000000000000000000000000000000000000000000000000000010003000600060006000c000c000c000c000c000c000c000c000c000c00060006000600030001000000000000000000000000000000180018000c000c000600060006000600070003000300070006000600060006000c000c00180018000000000000000000000000000000000004000400444035c00f000f0035c04440040004000000000000000000000000000000000000000000000000000000000000000000000000000000000006000600060006000600ffe0ffe00600060006000600060000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e000e000e000c000c001800000000000000000000000000000000000000000000000000000000000000000000001f001f00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e000e000e000000000000000000000000000000000000000000000000c000c001800180030003000700060006000c000c00180018003000300060006000c0000000000000000000000000000000000000001f003f8071c060c060c060e0e060ee60ee60e06060e060c060c071c03f801f00000000000000000000000000000000000000000000001e003e002600060006000600060006000600060006000600060006003fe03fe0000000000000000000000000000000000000000000003f007f8041c000c000c000c000c00180030006000c001800300060007fc07fc0000000000000000000000000000000000000000000003f007f8041c000c000c000c001c01f001f8001c000c000e000e041c0ff803f00000000000000000000000000000000000000000000000380038007800d8009801980318021806180c180ffe0ffe00180018001800180000000000000000000000000000000000000000000007f807f806000600060007f007f8041c000c000c000c000c000c041c07f803e00000000000000000000000000000000000000000000000f801fc038407000600060006f00ffc0f0c0e0e06060606060e070c03fc01f0000000000000000000000000000000000000000000000ffe0ffc000c000c001800180030003000300060006000e000c000c0018001800000000000000000000000000000000000000000000001f003f8071c060c060c060c031c01f803f8070c060e0e060e0e070c07fc01f00000000000000000000000000000000000000000000001f003f8071c060c0e0c0e0e060e071e03fe01e6000e000c000c003803f801e0000000000000000000000000000000000000000000000000000000000000000000e000e000e00000000000000000000000e000e000e0000000000000000000000000000000000000000000000000000000000000000000e000e000e00000000000000000000000e000e000e000c000c001800000000000000000000000000000000000000000000000000002000e007c01e00f800e000f8001e0007c000e0002000000000000000000000000000000000000000000000000000000000000000000000ffe0ffe0000000000000ffe0ffe000000000000000000000000000000000000000000000000000000000000000000000000000008000f0007c000f8003e000e003e00f807c00f00080000000000000000000000000000000000000000000000000001f003f8021c000c000c00180030006000e000c000c00000000000c000c000c000000000000000000000000000000000000000000000000000f803fc070e06060c030c7b08ff18c71983198318c708ff0c7b0c000600038001fc007c0000000000000000000000000000000000e000e000f001b001b0019803180318031c060c07fc07fc0e060c060c060c070000000000000000000000000000000000000000000007f007fc060c060e060e060c061c07f807f8060c060606060606060e07fc07f80000000000000000000000000000000000000000000000f801fe03840700060006000600060006000600060006000700038401fe00f8000000000000000000000000000000000000000000000fe00ff80e3c0e0c0e0c0e0e0e060e060e060e060e0e0e0c0e0c0e3c0ff80fe00000000000000000000000000000000000000000000007fe07fe0600060006000600060007fc07fc0600060006000600060007fe07fe0000000000000000000000000000000000000000000007fe07fe0700070007000700070007fc07fc07000700070007000700070007000000000000000000000000000000000000000000000000f803fc0384060006000e000c000c3e0c3e0c060e0606060606030e03fc00f8000000000000000000000000000000000000000000000e060e060e060e060e060e060e060ffe0ffe0e060e060e060e060e060e060e060000000000000000000000000000000000000000000007fc07fc00600060006000600060006000600060006000600060006007fc07fc0000000000000000000000000000000000000000000001f801f8001800180018001800180018001800180018001808180c380ff007e0000000000000000000000000000000000000000000000e070e0e0e1c0e380e700ee00fc00fc00f600e700e300e180e1c0e0c0e060e07000000000000000000000000000000000000000000000600060006000600060006000600060006000600060006000600060007fe07fe000000000000000000000000000000000000000000000e0e0e0e0f0e0d1e0d160db60cb60ce60ce60c660c060c060c060c060c060c06000000000000000000000000000000000000000000000e060f060f060f860f860ec60ec60e460e660e660e360e360e1e0e1e0e1e0e0e0000000000000000000000000000000000000000000001f003f8071c060c060e0e060e060e060e060e060e06060e060c071c03f801f00000000000000000000000000000000000000000000007f807fc060e0606060606060606060e07fc07f80600060006000600060006000000000000000000000000000000000000000000000001f003f8071c060c060e0e060e060e060e060e060e06060e060c071c03f801f00038001c00080000000000000000000000000000000007f007f8061c060c060c060c061c07f807f00638061c060c060e0606060706030000000000000000000000000000000000000000000001f003fc0704060006000600070003f000fc001c000e0006000e041c07fc03f0000000000000000000000000000000000000000000001fff1fff0060006000600060006000600060006000600060006000600060006000000000000000000000000000000000000000000000060e060e060e060e060e060e060e060e060e060e060e060e060c071c03f801f0000000000000000000000000000000000000000000000c060c060e06060e060c060c030c031803180318019801b001b000f000e000e0000000000000000000000000000000000000000000001803180318030c030ce30ce60ce60ca60cb60db60596071e071c071c071c070c000000000000000000000000000000000000000000000e06060e070c0318019801f000f000e000e001f001980318070c060e0c060c07000000000000000000000000000000000000000000000c070e06060c070c031801b801b000e000e000600060006000600060006000600000000000000000000000000000000000000000000007fe07fe000e000c0018001800300060006000c0018001800300060007ff07ff000000000000000000000000000000000000000000f800f800c000c000c000c000c000c000c000c000c000c000c000c000c000c000c000c000f800f8000000000000000000000000000000000c0006000600030003000180018000c000c00060006000700030003000180018000c000c0000000000000000000000000000000001e001e0006000600060006000600060006000600060006000600060006000600060006001e001e00000000000000000000000000000000000e001f001b80318060c0c0600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001fff1fff00000000000000000300018000c000600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001f007f8060c000c01fc07fc060c0e0c0c0c061c07fc03ec000000000000000000000000000000000000000006000600060006000600067007fc070c070e0606060606060606070e070c07fc067000000000000000000000000000000000000000000000000000000000000000f801fc0384030006000600060006000300038001fc00f80000000000000000000000000000000000000000000c000c000c000c000c01ec03fc071c060c0e0c0c0c0c0c0e0c060c071c03fc01ec00000000000000000000000000000000000000000000000000000000000000f003fc070c06060e060ffe0ffe0c000600070403fc00f80000000000000000000000000000000000000000003c007c006000c000c007fc07fc00c000c000c000c000c000c000c000c000c000c000000000000000000000000000000000000000000000000000000000000001ec03fc071c060c0e0c0c0c0c0c0e0c060c071c03fc01ec000c000c021803f801f00000000000000000000006000600060006000600067806fc071c070c060c060c060c060c060c060c060c060c00000000000000000000000000000000000000000060006000600000000003e003e00060006000600060006000600060006007fe07fe00000000000000000000000000000000000000000060006000600000000003e003e0006000600060006000600060006000600060006000600060006007e007c00000000000000000000003000300030003000300030e031c0338037003e003e0033003380318030c030e0307000000000000000000000000000000000000000007c007c000c000c000c000c000c000c000c000c000c000c000c000c000e0007c003c0000000000000000000000000000000000000000000000000000000000000d9c0ffe0ce60c660c660c660c660c660c660c660c660c66000000000000000000000000000000000000000000000000000000000000067806fc071c070c060c060c060c060c060c060c060c060c00000000000000000000000000000000000000000000000000000000000001f003f8071c060c060e0e060e06060e060c071c03f801f0000000000000000000000000000000000000000000000000000000000000067007fc070c070e0606060606060606070e071c07fc06f006000600060006000600000000000000000000000000000000000000000001ec03fc071c060c060c0e0c0e0c060c060c071c03fc01ec000c000c000c000c000c0000000000000000000000000000000000000000019e01be01e001c00180018001800180018001800180018000000000000000000000000000000000000000000000000000000000000001f003f807080600030003e00078000c000c061c07f801f000000000000000000000000000000000000000000000000000c000c000c00ffc0ffc00c000c000c000c000c000c000c000c000fc007c000000000000000000000000000000000000000000000000000000000000060c060c060c060c060c060c060c060c060c071c03fc01ec0000000000000000000000000000000000000000000000000000000000000c060606060c060c030c03180318019001b001f000e000e00000000000000000000000000000000000000000000000000000000000001803180308030c020c660ce604e606b407bc071c071c031c000000000000000000000000000000000000000000000000000000000000060e070c031801b000f000e000e001f00398031c060c0c060000000000000000000000000000000000000000000000000000000000000c060606060c070c030c0318019801b001b000f000e00060006000c001c007800700000000000000000000000000000000000000000007fc07fc000c00180030006000c001800180030007fc07fc0000000000000000000000000000000000000000003c007c00600060006000600060006000c007c007c000c0006000600060006000600060007c003c0000000000000000000000000000006000600060006000600060006000600060006000600060006000600060006000600060006000600060006000000000000000000000078007c000c000c000600060006000600060003c003c0060006000600060006000c000c007c0078000000000000000000000000000000000000000000000000000000000000007c20ffe083c000000000000000000000000000000000000000000000000";
+  function glyphPixel(ch, x, y) {
+    let code = ch.charCodeAt(0);
+    if (code < 32 || code > 126) code = 63;
+    const offset = ((code - 32) * GLYPH_H + y) * HEX_PER_ROW;
+    const row = parseInt(DATA.slice(offset, offset + HEX_PER_ROW), 16);
+    return (row >> GLYPH_W - 1 - x & 1) === 1;
+  }
+
+  // png.ts
+  var CRC_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+  function crc32(bytes, start, end) {
+    let c = 4294967295;
+    for (let i = start; i < end; i++) c = CRC_TABLE[(c ^ bytes[i]) & 255] ^ c >>> 8;
+    return (c ^ 4294967295) >>> 0;
+  }
+  var ByteWriter = class {
+    constructor() {
+      __publicField(this, "buf", []);
+    }
+    u8(v) {
+      this.buf.push(v & 255);
+    }
+    u32(v) {
+      this.u8(v >>> 24);
+      this.u8(v >>> 16);
+      this.u8(v >>> 8);
+      this.u8(v);
+    }
+    bytes(b) {
+      for (let i = 0; i < b.length; i++) this.buf.push(b[i]);
+    }
+    chunk(type, data) {
+      this.u32(data.length);
+      const start = this.buf.length;
+      for (const ch of type) this.u8(ch.charCodeAt(0));
+      this.bytes(data);
+      const arr = Uint8Array.from(this.buf.slice(start));
+      this.u32(crc32(arr, 0, arr.length));
+    }
+    out() {
+      return Uint8Array.from(this.buf);
+    }
+  };
+  function encodePngDataUrl(width, height, dark) {
+    const rowBytes = Math.ceil(width / 8);
+    const raw = new Uint8Array((rowBytes + 1) * height);
+    for (let y = 0; y < height; y++) {
+      const off = y * (rowBytes + 1);
+      raw[off] = 0;
+      for (let x = 0; x < width; x++) {
+        if (!dark[y * width + x]) raw[off + 1 + (x >> 3)] |= 128 >> (x & 7);
+      }
+    }
+    const z = new ByteWriter();
+    z.u8(120);
+    z.u8(1);
+    for (let pos = 0; pos < raw.length || pos === 0; ) {
+      const len = Math.min(65535, raw.length - pos);
+      const final = pos + len >= raw.length ? 1 : 0;
+      z.u8(final);
+      z.u8(len & 255);
+      z.u8(len >>> 8);
+      z.u8(~len & 255);
+      z.u8(~len >>> 8 & 255);
+      z.bytes(raw.subarray(pos, pos + len));
+      pos += len;
+      if (len === 0) break;
+    }
+    let a = 1;
+    let b = 0;
+    for (let i = 0; i < raw.length; i++) {
+      a = (a + raw[i]) % 65521;
+      b = (b + a) % 65521;
+    }
+    z.u32((b << 16 | a) >>> 0);
+    const ihdr = new Uint8Array(13);
+    const dv = new DataView(ihdr.buffer);
+    dv.setUint32(0, width);
+    dv.setUint32(4, height);
+    ihdr[8] = 1;
+    ihdr[9] = 0;
+    const png = new ByteWriter();
+    png.bytes([137, 80, 78, 71, 13, 10, 26, 10]);
+    png.chunk("IHDR", ihdr);
+    png.chunk("IDAT", z.out());
+    png.chunk("IEND", new Uint8Array(0));
+    const bytes = png.out();
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode(...bytes.subarray(i, i + 32768));
+    return `data:image/png;base64,${btoa(bin)}`;
+  }
+
+  // qr.ts
+  var ECC_ORDER = { L: 0, M: 1, Q: 2, H: 3 };
+  var FORMAT_BITS = { L: 1, M: 0, Q: 3, H: 2 };
+  var ECC_PER_BLOCK = [
+    [-1, 7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28, 28, 28, 30, 30, 26, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30],
+    [-1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26, 26, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28],
+    [-1, 13, 22, 18, 26, 18, 24, 18, 22, 20, 24, 28, 26, 24, 20, 30, 24, 28, 28, 26, 30, 28, 30, 30, 30, 30, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30],
+    [-1, 17, 28, 22, 16, 22, 28, 26, 26, 24, 28, 24, 28, 22, 24, 24, 30, 28, 28, 26, 28, 30, 24, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30]
+  ];
+  var NUM_BLOCKS = [
+    [-1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8, 8, 9, 9, 10, 12, 12, 12, 13, 14, 15, 16, 17, 18, 19, 19, 20, 21, 22, 24, 25],
+    [-1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17, 18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49],
+    [-1, 1, 1, 2, 2, 4, 4, 6, 6, 8, 8, 8, 10, 12, 16, 12, 17, 16, 18, 21, 20, 23, 23, 25, 27, 29, 34, 34, 35, 38, 40, 43, 45, 48, 51, 53, 56, 59, 62, 65, 68],
+    [-1, 1, 1, 2, 4, 4, 4, 5, 6, 8, 8, 11, 11, 16, 16, 18, 16, 19, 21, 25, 25, 25, 34, 30, 32, 35, 37, 40, 42, 45, 48, 51, 54, 57, 60, 63, 66, 70, 74, 77, 81]
+  ];
+  function rawDataModules(ver) {
+    let result = (16 * ver + 128) * ver + 64;
+    if (ver >= 2) {
+      const numAlign = Math.floor(ver / 7) + 2;
+      result -= (25 * numAlign - 10) * numAlign - 55;
+      if (ver >= 7) result -= 36;
+    }
+    return result;
+  }
+  function dataCodewords(ver, ecc) {
+    const e = ECC_ORDER[ecc];
+    return Math.floor(rawDataModules(ver) / 8) - ECC_PER_BLOCK[e][ver] * NUM_BLOCKS[e][ver];
+  }
+  function alignmentPositions(ver) {
+    if (ver === 1) return [];
+    const numAlign = Math.floor(ver / 7) + 2;
+    const step = ver === 32 ? 26 : Math.ceil((ver * 4 + 4) / (numAlign * 2 - 2)) * 2;
+    const result = [6];
+    for (let pos = ver * 4 + 10; result.length < numAlign; pos -= step) result.splice(1, 0, pos);
+    return result;
+  }
+  function gfMul(x, y) {
+    let z = 0;
+    for (let i = 7; i >= 0; i--) {
+      z = z << 1 ^ (z >>> 7) * 285;
+      z ^= (y >>> i & 1) * x;
+    }
+    return z;
+  }
+  function rsDivisor(degree) {
+    const result = new Array(degree).fill(0);
+    result[degree - 1] = 1;
+    let root = 1;
+    for (let i = 0; i < degree; i++) {
+      for (let j = 0; j < result.length; j++) {
+        result[j] = gfMul(result[j], root);
+        if (j + 1 < result.length) result[j] ^= result[j + 1];
+      }
+      root = gfMul(root, 2);
+    }
+    return result;
+  }
+  function rsRemainder(data, divisor) {
+    const result = divisor.map(() => 0);
+    for (const b of data) {
+      const factor = b ^ result.shift();
+      result.push(0);
+      divisor.forEach((coef, i) => result[i] ^= gfMul(coef, factor));
+    }
+    return result;
+  }
+  var QrTooLongError = class extends Error {
+  };
+  function encodeQrMatrix(text, ecc) {
+    const bytes = Array.from(new TextEncoder().encode(text));
+    let ver = 1;
+    for (; ver <= 40; ver++) {
+      const ccBits = ver <= 9 ? 8 : 16;
+      if (bytes.length < 1 << ccBits && 4 + ccBits + bytes.length * 8 <= dataCodewords(ver, ecc) * 8) break;
+    }
+    if (ver > 40) throw new QrTooLongError("data too long");
+    const bits = [];
+    const append = (val, len) => {
+      for (let i = len - 1; i >= 0; i--) bits.push(val >>> i & 1);
+    };
+    append(4, 4);
+    append(bytes.length, ver <= 9 ? 8 : 16);
+    bytes.forEach((b) => append(b, 8));
+    const capacity = dataCodewords(ver, ecc) * 8;
+    append(0, Math.min(4, capacity - bits.length));
+    append(0, (8 - bits.length % 8) % 8);
+    for (let pad = 236; bits.length < capacity; pad ^= 236 ^ 17) append(pad, 8);
+    const data = [];
+    for (let i = 0; i < bits.length; i += 8) data.push(parseInt(bits.slice(i, i + 8).join(""), 2));
+    const e = ECC_ORDER[ecc];
+    const numBlocks = NUM_BLOCKS[e][ver];
+    const eccLen = ECC_PER_BLOCK[e][ver];
+    const rawCodewords = Math.floor(rawDataModules(ver) / 8);
+    const numShort = numBlocks - rawCodewords % numBlocks;
+    const shortLen = Math.floor(rawCodewords / numBlocks);
+    const divisor = rsDivisor(eccLen);
+    const blocks = [];
+    for (let i = 0, k = 0; i < numBlocks; i++) {
+      const dat = data.slice(k, k + shortLen - eccLen + (i < numShort ? 0 : 1));
+      k += dat.length;
+      const ecw = rsRemainder(dat, divisor);
+      if (i < numShort) dat.push(0);
+      blocks.push(dat.concat(ecw));
+    }
+    const codewords = [];
+    for (let i = 0; i < blocks[0].length; i++) {
+      blocks.forEach((block, j) => {
+        if (i !== shortLen - eccLen || j >= numShort) codewords.push(block[i]);
+      });
+    }
+    const size = ver * 4 + 17;
+    const modules = Array.from({ length: size }, () => new Array(size).fill(false));
+    const isFn = Array.from({ length: size }, () => new Array(size).fill(false));
+    const setFn = (x, y, dark) => {
+      modules[y][x] = dark;
+      isFn[y][x] = true;
+    };
+    for (let i = 0; i < size; i++) {
+      setFn(6, i, i % 2 === 0);
+      setFn(i, 6, i % 2 === 0);
+    }
+    const finder = (cx, cy) => {
+      for (let dy = -4; dy <= 4; dy++)
+        for (let dx = -4; dx <= 4; dx++) {
+          const d = Math.max(Math.abs(dx), Math.abs(dy));
+          const x = cx + dx;
+          const y = cy + dy;
+          if (x >= 0 && x < size && y >= 0 && y < size) setFn(x, y, d !== 2 && d !== 4);
+        }
+    };
+    finder(3, 3);
+    finder(size - 4, 3);
+    finder(3, size - 4);
+    const align = alignmentPositions(ver);
+    const na = align.length;
+    for (let i = 0; i < na; i++)
+      for (let j = 0; j < na; j++) {
+        if (i === 0 && j === 0 || i === 0 && j === na - 1 || i === na - 1 && j === 0) continue;
+        for (let dy = -2; dy <= 2; dy++)
+          for (let dx = -2; dx <= 2; dx++) setFn(align[i] + dx, align[j] + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+      }
+    const drawFormat = (mask) => {
+      const fdata = FORMAT_BITS[ecc] << 3 | mask;
+      let rem = fdata;
+      for (let i = 0; i < 10; i++) rem = rem << 1 ^ (rem >>> 9) * 1335;
+      const fbits = (fdata << 10 | rem) ^ 21522;
+      const bit = (i) => (fbits >>> i & 1) === 1;
+      for (let i = 0; i <= 5; i++) setFn(8, i, bit(i));
+      setFn(8, 7, bit(6));
+      setFn(8, 8, bit(7));
+      setFn(7, 8, bit(8));
+      for (let i = 9; i < 15; i++) setFn(14 - i, 8, bit(i));
+      for (let i = 0; i < 8; i++) setFn(size - 1 - i, 8, bit(i));
+      for (let i = 8; i < 15; i++) setFn(8, size - 15 + i, bit(i));
+      setFn(8, size - 8, true);
+    };
+    drawFormat(0);
+    if (ver >= 7) {
+      let rem = ver;
+      for (let i = 0; i < 12; i++) rem = rem << 1 ^ (rem >>> 11) * 7973;
+      const vbits = ver << 12 | rem;
+      for (let i = 0; i < 18; i++) {
+        const dark = (vbits >>> i & 1) === 1;
+        const a = size - 11 + i % 3;
+        const b = Math.floor(i / 3);
+        setFn(a, b, dark);
+        setFn(b, a, dark);
+      }
+    }
+    let idx = 0;
+    for (let right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let vert = 0; vert < size; vert++)
+        for (let j = 0; j < 2; j++) {
+          const x = right - j;
+          const upward = (right + 1 & 2) === 0;
+          const y = upward ? size - 1 - vert : vert;
+          if (!isFn[y][x] && idx < codewords.length * 8) {
+            modules[y][x] = (codewords[idx >>> 3] >>> 7 - (idx & 7) & 1) === 1;
+            idx++;
+          }
+        }
+    }
+    const maskFn = (m, x, y) => {
+      switch (m) {
+        case 0:
+          return (x + y) % 2 === 0;
+        case 1:
+          return y % 2 === 0;
+        case 2:
+          return x % 3 === 0;
+        case 3:
+          return (x + y) % 3 === 0;
+        case 4:
+          return (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0;
+        case 5:
+          return x * y % 2 + x * y % 3 === 0;
+        case 6:
+          return (x * y % 2 + x * y % 3) % 2 === 0;
+        default:
+          return ((x + y) % 2 + x * y % 3) % 2 === 0;
+      }
+    };
+    const applyMask = (m) => {
+      for (let y = 0; y < size; y++)
+        for (let x = 0; x < size; x++) if (!isFn[y][x] && maskFn(m, x, y)) modules[y][x] = !modules[y][x];
+    };
+    const penalty = () => {
+      let score = 0;
+      const line = (get) => {
+        let run = 1;
+        for (let i = 1; i < size; i++) {
+          if (get(i) === get(i - 1)) {
+            run++;
+            if (run === 5) score += 3;
+            else if (run > 5) score += 1;
+          } else run = 1;
+        }
+        for (let i = 0; i + 7 <= size; i++) {
+          const pat = [true, false, true, true, true, false, true].every((v, k) => get(i + k) === v);
+          if (!pat) continue;
+          const lightBefore = [1, 2, 3, 4].every((k) => i - k < 0 || !get(i - k));
+          const lightAfter = [0, 1, 2, 3].every((k) => i + 7 + k >= size || !get(i + 7 + k));
+          if (lightBefore || lightAfter) score += 40;
+        }
+      };
+      for (let y = 0; y < size; y++) line((i) => modules[y][i]);
+      for (let x = 0; x < size; x++) line((i) => modules[i][x]);
+      let dark = 0;
+      for (let y = 0; y < size; y++)
+        for (let x = 0; x < size; x++) {
+          if (modules[y][x]) dark++;
+          if (x < size - 1 && y < size - 1) {
+            const c = modules[y][x];
+            if (c === modules[y][x + 1] && c === modules[y + 1][x] && c === modules[y + 1][x + 1]) score += 3;
+          }
+        }
+      const total = size * size;
+      score += Math.floor(Math.abs(dark * 20 - total * 10) / total) * 10;
+      return score;
+    };
+    let best = 0;
+    let bestScore = Infinity;
+    for (let m = 0; m < 8; m++) {
+      applyMask(m);
+      drawFormat(m);
+      const s = penalty();
+      if (s < bestScore) {
+        bestScore = s;
+        best = m;
+      }
+      applyMask(m);
+    }
+    applyMask(best);
+    drawFormat(best);
+    return modules;
+  }
+
+  // codes.ts
+  function encodeQr(text, level) {
+    if (text.length === 0) return { ok: false, error: "\u5185\u5BB9\u3092\u5165\u529B\u3057\u3066\u304F\u3060\u3055\u3044\u3002" };
+    let matrix;
+    try {
+      matrix = encodeQrMatrix(text, level);
+    } catch {
+      return { ok: false, error: "\u6587\u5B57\u6570\u304C\u591A\u3059\u304E\u3066QR\u30B3\u30FC\u30C9\u306B\u53CE\u307E\u308A\u307E\u305B\u3093\u3002\u5185\u5BB9\u3092\u77ED\u304F\u3059\u308B\u304B\u3001\u8AA4\u308A\u8A02\u6B63\u30EC\u30D9\u30EB\u3092\u4E0B\u3052\u3066\u304F\u3060\u3055\u3044\u3002" };
+    }
+    const n = matrix.length;
+    const margin = 4;
+    const size = n + margin * 2;
+    const rects = [];
+    for (let y = 0; y < n; y++) {
+      let x = 0;
+      while (x < n) {
+        if (!matrix[y][x]) {
+          x++;
+          continue;
+        }
+        const start = x;
+        while (x < n && matrix[y][x]) x++;
+        rects.push({ x: start + margin, y: y + margin, w: x - start, h: 1 });
+      }
+    }
+    return { ok: true, drawing: { width: size, height: size, rects, labels: [], encoded: text } };
+  }
+  function barsFromWidths(widths, startX, y, h, out) {
+    let x = startX;
+    widths.forEach((w, i) => {
+      if (i % 2 === 0) out.push({ x, y, w, h });
+      x += w;
+    });
+    return x;
+  }
+  var QUIET = 10;
+  var TEXT_SIZE = 9;
+  function finishLinear(rects, endX, opts, text, encoded) {
+    const width = endX + QUIET;
+    const labels = opts.showText ? [{ x: width / 2, y: opts.barHeight + 4 + TEXT_SIZE, text, size: TEXT_SIZE }] : [];
+    const height = opts.barHeight + 8 + (opts.showText ? TEXT_SIZE + 4 : 0);
+    return { width, height, rects: rects.map((r) => ({ ...r, y: r.y + 4 })), labels: labels.map((l) => ({ ...l, y: l.y + 4 })), encoded };
+  }
+  var C128 = [
+    "212222",
+    "222122",
+    "222221",
+    "121223",
+    "121322",
+    "131222",
+    "122213",
+    "122312",
+    "132212",
+    "221213",
+    "221312",
+    "231212",
+    "112232",
+    "122132",
+    "122231",
+    "113222",
+    "123122",
+    "123221",
+    "223211",
+    "221132",
+    "221231",
+    "213212",
+    "223112",
+    "312131",
+    "311222",
+    "321122",
+    "321221",
+    "312212",
+    "322112",
+    "322211",
+    "212123",
+    "212321",
+    "232121",
+    "111323",
+    "131123",
+    "131321",
+    "112313",
+    "132113",
+    "132311",
+    "211313",
+    "231113",
+    "231311",
+    "112133",
+    "112331",
+    "132131",
+    "113123",
+    "113321",
+    "133121",
+    "313121",
+    "211331",
+    "231131",
+    "213113",
+    "213311",
+    "213131",
+    "311123",
+    "311321",
+    "331121",
+    "312113",
+    "312311",
+    "332111",
+    "314111",
+    "221411",
+    "431111",
+    "111224",
+    "111422",
+    "121124",
+    "121421",
+    "141122",
+    "141221",
+    "112214",
+    "112412",
+    "122114",
+    "122411",
+    "142112",
+    "142211",
+    "241211",
+    "221114",
+    "413111",
+    "241112",
+    "134111",
+    "111242",
+    "121142",
+    "121241",
+    "114212",
+    "124112",
+    "124211",
+    "411212",
+    "421112",
+    "421211",
+    "212141",
+    "214121",
+    "412121",
+    "111143",
+    "111341",
+    "131141",
+    "114113",
+    "114311",
+    "411113",
+    "411311",
+    "113141",
+    "114131",
+    "311141",
+    "411131",
+    "211412",
+    "211214",
+    "211232",
+    "2331112"
+  ];
+  var isDigit = (c) => c >= "0" && c <= "9";
+  function code128Values(text) {
+    const n = text.length;
+    const values = [];
+    let set = null;
+    let i = 0;
+    while (i < n) {
+      let run = 0;
+      while (i + run < n && isDigit(text[i + run])) run++;
+      const useC = run >= 4 || set === null && run === n && run >= 2 && run % 2 === 0;
+      if (useC) {
+        if (set !== "C") values.push(set === null ? 105 : 99);
+        set = "C";
+        const even = run - run % 2;
+        for (let k = 0; k < even; k += 2) values.push(Number(text.slice(i + k, i + k + 2)));
+        i += even;
+      } else {
+        if (set !== "B") values.push(set === null ? 104 : 100);
+        set = "B";
+        values.push(text.charCodeAt(i) - 32);
+        i++;
+      }
+    }
+    let sum = values[0];
+    for (let k = 1; k < values.length; k++) sum += values[k] * k;
+    values.push(sum % 103, 106);
+    return values;
+  }
+  function encode128(text, opts) {
+    if (text.length === 0) return { ok: false, error: "\u5185\u5BB9\u3092\u5165\u529B\u3057\u3066\u304F\u3060\u3055\u3044\u3002" };
+    for (const ch of text) {
+      const c = ch.charCodeAt(0);
+      if (ch.length !== 1 || c < 32 || c > 126) {
+        return { ok: false, error: `Code128\u3067\u306F\u534A\u89D2\u82F1\u6570\u5B57\u30FB\u8A18\u53F7\u306E\u307F\u4F7F\u3048\u307E\u3059\uFF08\u4F7F\u3048\u306A\u3044\u6587\u5B57: \u300C${ch}\u300D\uFF09\u3002\u65E5\u672C\u8A9E\u306FQR\u30B3\u30FC\u30C9\u3092\u9078\u3093\u3067\u304F\u3060\u3055\u3044\u3002` };
+      }
+    }
+    if (text.length > 80) return { ok: false, error: "Code128\u306F80\u6587\u5B57\u4EE5\u5185\u3067\u5165\u529B\u3057\u3066\u304F\u3060\u3055\u3044\u3002" };
+    const rects = [];
+    let x = QUIET;
+    for (const v of code128Values(text)) {
+      x = barsFromWidths([...C128[v]].map(Number), x, 0, opts.barHeight, rects);
+    }
+    return { ok: true, drawing: finishLinear(rects, x, opts, text, text) };
+  }
+  var EAN_L = ["3211", "2221", "2122", "1411", "1132", "1231", "1114", "1312", "1213", "3112"];
+  var EAN_PARITY = ["LLLLLL", "LLGLGG", "LLGGLG", "LLGGGL", "LGLLGG", "LGGLLG", "LGGGLL", "LGLGLG", "LGLGGL", "LGGLGL"];
+  function eanCheckDigit(twelve) {
+    let sum = 0;
+    for (let i = 0; i < 12; i++) sum += Number(twelve[i]) * (i % 2 === 0 ? 1 : 3);
+    return (10 - sum % 10) % 10;
+  }
+  function encodeEan13(raw, opts) {
+    const text = raw.replace(/[\s-]/g, "");
+    if (!/^\d+$/.test(text)) return { ok: false, error: "JAN\uFF08EAN-13\uFF09\u306F\u6570\u5B57\u306E\u307F\u3067\u5165\u529B\u3057\u3066\u304F\u3060\u3055\u3044\u3002" };
+    if (text.length !== 12 && text.length !== 13) {
+      return { ok: false, error: `JAN\uFF08EAN-13\uFF09\u306F12\u6841\uFF08\u30C1\u30A7\u30C3\u30AF\u30C7\u30B8\u30C3\u30C8\u306F\u81EA\u52D5\u8A08\u7B97\uFF09\u307E\u305F\u306F13\u6841\u3067\u5165\u529B\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u73FE\u5728 ${text.length} \u6841\u3067\u3059\u3002` };
+    }
+    const check = eanCheckDigit(text.slice(0, 12));
+    if (text.length === 13 && Number(text[12]) !== check) {
+      return { ok: false, error: `\u30C1\u30A7\u30C3\u30AF\u30C7\u30B8\u30C3\u30C8\u304C\u4E00\u81F4\u3057\u307E\u305B\u3093\u3002\u672B\u5C3E\u306F\u300C${check}\u300D\u304C\u6B63\u3057\u3044\u5024\u3067\u3059\u3002` };
+    }
+    const code = text.slice(0, 12) + String(check);
+    const left = 11;
+    const guardH = opts.barHeight + (opts.showText ? 5 : 0);
+    const rects = [];
+    let x = left;
+    const guard = (w) => {
+      x = barsFromWidths(w, x, 0, guardH, rects);
+    };
+    guard([1, 1, 1]);
+    const parity = EAN_PARITY[Number(code[0])];
+    for (let i = 1; i <= 6; i++) {
+      const w = [...EAN_L[Number(code[i])]].map(Number);
+      const widths = parity[i - 1] === "L" ? w : [...w].reverse();
+      x = barsFromWidths([0, ...widths], x, 0, opts.barHeight, rects);
+    }
+    x = barsFromWidths([0, 1, 1, 1, 1, 1], x, 0, guardH, rects);
+    for (let i = 7; i <= 12; i++) {
+      x = barsFromWidths([...EAN_L[Number(code[i])]].map(Number), x, 0, opts.barHeight, rects);
+    }
+    guard([1, 1, 1]);
+    const cleaned = rects.filter((r) => r.w > 0);
+    const width = x + 7;
+    const textY = opts.barHeight + 4 + TEXT_SIZE;
+    const labels = opts.showText ? [
+      { x: left - 5, y: textY, text: code[0], size: TEXT_SIZE },
+      { x: left + 3 + 21, y: textY, text: code.slice(1, 7), size: TEXT_SIZE },
+      { x: left + 3 + 42 + 5 + 21, y: textY, text: code.slice(7), size: TEXT_SIZE }
+    ] : [];
+    const height = opts.barHeight + 8 + (opts.showText ? TEXT_SIZE + 4 : 0);
+    return {
+      ok: true,
+      drawing: {
+        width,
+        height,
+        rects: cleaned.map((r) => ({ ...r, y: r.y + 4 })),
+        labels: labels.map((l) => ({ ...l, y: l.y + 4 })),
+        encoded: code
+      }
+    };
+  }
+  var C39_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%";
+  var C39_ENC = [
+    52,
+    289,
+    97,
+    352,
+    49,
+    304,
+    112,
+    37,
+    292,
+    100,
+    265,
+    73,
+    328,
+    25,
+    280,
+    88,
+    13,
+    268,
+    76,
+    28,
+    259,
+    67,
+    322,
+    19,
+    274,
+    82,
+    7,
+    262,
+    70,
+    22,
+    385,
+    193,
+    448,
+    145,
+    400,
+    208,
+    133,
+    388,
+    196,
+    168,
+    162,
+    138,
+    42
+  ];
+  var C39_STAR = 148;
+  function encode39(raw, opts) {
+    const text = raw.toUpperCase();
+    if (text.length === 0) return { ok: false, error: "\u5185\u5BB9\u3092\u5165\u529B\u3057\u3066\u304F\u3060\u3055\u3044\u3002" };
+    for (const ch of text) {
+      if (!C39_ALPHABET.includes(ch)) {
+        return { ok: false, error: `Code39\u3067\u4F7F\u3048\u308B\u306E\u306F\u82F1\u5927\u6587\u5B57\u30FB\u6570\u5B57\u30FB\u300C- . $ / + %\u300D\u30FB\u30B9\u30DA\u30FC\u30B9\u306E\u307F\u3067\u3059\uFF08\u4F7F\u3048\u306A\u3044\u6587\u5B57: \u300C${ch}\u300D\uFF09\u3002` };
+      }
+    }
+    if (text.length > 40) return { ok: false, error: "Code39\u306F40\u6587\u5B57\u4EE5\u5185\u3067\u5165\u529B\u3057\u3066\u304F\u3060\u3055\u3044\u3002" };
+    const rects = [];
+    let x = QUIET;
+    const chars = [C39_STAR, ...[...text].map((c) => C39_ENC[C39_ALPHABET.indexOf(c)]), C39_STAR];
+    chars.forEach((enc, idx) => {
+      const widths = [];
+      for (let b = 8; b >= 0; b--) widths.push(enc >> b & 1 ? 3 : 1);
+      x = barsFromWidths(widths, x, 0, opts.barHeight, rects);
+      if (idx < chars.length - 1) x += 1;
+    });
+    return { ok: true, drawing: finishLinear(rects, x, opts, `*${text}*`, text) };
+  }
+  function encodeCode(format, text, opts) {
+    switch (format) {
+      case "qr":
+        return encodeQr(text, opts.qrLevel);
+      case "code128":
+        return encode128(text, opts);
+      case "ean13":
+        return encodeEan13(text, opts);
+      case "code39":
+        return encode39(text, opts);
+    }
+  }
+  function drawingToPng(d, scale2) {
+    const W = Math.round(d.width * scale2);
+    const H = Math.round(d.height * scale2);
+    const px = new Uint8Array(W * H);
+    const fill = (x0, y0, x1, y1) => {
+      for (let y = Math.max(0, y0); y < Math.min(H, y1); y++)
+        for (let x = Math.max(0, x0); x < Math.min(W, x1); x++) px[y * W + x] = 1;
+    };
+    for (const r of d.rects) {
+      fill(Math.round(r.x * scale2), Math.round(r.y * scale2), Math.round((r.x + r.w) * scale2), Math.round((r.y + r.h) * scale2));
+    }
+    for (const l of d.labels) {
+      const f = l.size * scale2 / 22;
+      const gw = GLYPH_W * f;
+      const left = l.x * scale2 - gw * l.text.length / 2;
+      const top = l.y * scale2 - GLYPH_ASCENT * f;
+      [...l.text].forEach((ch, i) => {
+        const gx0 = Math.round(left + i * gw);
+        const gx1 = Math.round(left + (i + 1) * gw);
+        const gy0 = Math.round(top);
+        const gy1 = Math.round(top + GLYPH_H * f);
+        for (let y = gy0; y < gy1; y++)
+          for (let x = gx0; x < gx1; x++) {
+            const sx = Math.min(GLYPH_W - 1, Math.floor((x - gx0) / f));
+            const sy = Math.min(GLYPH_H - 1, Math.floor((y - gy0) / f));
+            if (x >= 0 && x < W && y >= 0 && y < H && glyphPixel(ch, sx, sy)) px[y * W + x] = 1;
+          }
+      });
+    }
+    return encodePngDataUrl(W, H, px);
+  }
+  var escapeXml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  function drawingToSvg(d, scale2) {
+    const rects = d.rects.map((r) => `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}"/>`).join("");
+    const labels = d.labels.map(
+      (l) => `<text x="${l.x}" y="${l.y}" font-size="${l.size}" text-anchor="middle" font-family="ui-monospace, monospace">${escapeXml(l.text)}</text>`
+    ).join("");
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${d.width * scale2}" height="${d.height * scale2}" viewBox="0 0 ${d.width} ${d.height}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><g fill="#000">${rects}${labels}</g></svg>`;
+  }
+
+  // main.ts
+  var FORMATS = {
+    qr: { label: "QR\u30B3\u30FC\u30C9", hint: "URL\u30FB\u65E5\u672C\u8A9E\u30FB\u9577\u3044\u6587\u5B57\u5217\u306B\u5BFE\u5FDC", sample: "https://example.com/menu" },
+    ean13: { label: "JAN\uFF08EAN-13\uFF09", hint: "\u6570\u5B5712\u6841\uFF08\u30C1\u30A7\u30C3\u30AF\u30C7\u30B8\u30C3\u30C8\u81EA\u52D5\uFF09\u307E\u305F\u306F13\u6841", sample: "490123456789" },
+    code128: { label: "Code128", hint: "\u534A\u89D2\u82F1\u6570\u5B57\u30FB\u8A18\u53F7", sample: "ITEM-2026-0042" },
+    code39: { label: "Code39", hint: "\u82F1\u5927\u6587\u5B57\u30FB\u6570\u5B57\u30FB- . $ / + % \u30B9\u30DA\u30FC\u30B9", sample: "A-1024" }
+  };
+  var SIZES = { s: { qr: 4, bar: 2 }, m: { qr: 8, bar: 3 }, l: { qr: 12, bar: 5 } };
+  var state = {
+    format: "qr",
+    texts: Object.fromEntries(Object.entries(FORMATS).map(([k, v]) => [k, v.sample])),
+    qrLevel: "M",
+    showText: true,
+    size: "m"
+  };
+  var $ = (id) => document.getElementById(id);
+  var input = $("content");
+  var hint = $("hint");
+  var preview = $("preview");
+  var errorBox = $("error");
+  var dims = $("dims");
+  var title = $("preview-title");
+  var pngBtn = $("save-png");
+  var svgBtn = $("save-svg");
+  var qrOpts = $("qr-options");
+  var barOpts = $("bar-options");
+  var showText = $("show-text");
+  var checkNote = $("check-note");
+  var status = $("status");
+  var saved = 0;
+  function setPressed(group, value) {
+    document.querySelectorAll(`[data-group="${group}"]`).forEach((b) => {
+      b.setAttribute("aria-pressed", String(b.dataset.value === value));
+    });
+  }
+  function current() {
+    return encodeCode(state.format, state.texts[state.format], { qrLevel: state.qrLevel, showText: state.showText, barHeight: 60 });
+  }
+  function scale() {
+    return state.format === "qr" ? SIZES[state.size].qr : SIZES[state.size].bar;
+  }
+  function render() {
+    const info = FORMATS[state.format];
+    const text = state.texts[state.format];
+    if (input.value !== text) input.value = text;
+    input.rows = state.format === "qr" ? 4 : 2;
+    hint.textContent = info.hint + (state.format === "qr" ? ` \u30FB ${text.length}\u6587\u5B57` : "");
+    title.textContent = info.label;
+    qrOpts.hidden = state.format !== "qr";
+    barOpts.hidden = state.format === "qr";
+    setPressed("format", state.format);
+    setPressed("level", state.qrLevel);
+    setPressed("size", state.size);
+    const r = current();
+    pngBtn.disabled = svgBtn.disabled = !r.ok;
+    input.setAttribute("aria-invalid", String(!r.ok));
+    if (r.ok) {
+      const s = scale();
+      preview.innerHTML = drawingToSvg(r.drawing, 1).replace("<svg ", `<svg role="img" aria-label="${info.label}\u306E\u30D7\u30EC\u30D3\u30E5\u30FC" `).replace(/ width="[\d.]+" height="[\d.]+"/, "");
+      preview.className = "canvas " + (state.format === "qr" ? "is-qr" : "is-bar");
+      errorBox.hidden = true;
+      dims.textContent = `${Math.round(r.drawing.width * s)} \xD7 ${Math.round(r.drawing.height * s)} px`;
+      const cleaned = text.replace(/[\s-]/g, "");
+      checkNote.hidden = !(state.format === "ean13" && r.drawing.encoded !== cleaned);
+      checkNote.textContent = `\u30C1\u30A7\u30C3\u30AF\u30C7\u30B8\u30C3\u30C8\u8FBC\u307F: ${r.drawing.encoded}`;
+    } else {
+      preview.innerHTML = "";
+      preview.className = "canvas is-empty";
+      errorBox.hidden = false;
+      errorBox.textContent = r.error;
+      dims.textContent = "";
+      checkNote.hidden = true;
+    }
+  }
+  function download(href, name) {
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    saved++;
+    status.textContent = `\u753B\u50CF\u3092\u4FDD\u5B58\u3057\u307E\u3057\u305F\uFF08${saved}\u56DE\u76EE\uFF09\u3002`;
+  }
+  function fileBase(encoded) {
+    return `${state.format}-${encoded.replace(/[^\w-]+/g, "_").slice(0, 40) || "code"}`;
+  }
+  document.querySelectorAll("[data-group]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const v = b.dataset.value;
+      if (b.dataset.group === "format") state.format = v;
+      if (b.dataset.group === "level") state.qrLevel = v;
+      if (b.dataset.group === "size") state.size = v;
+      render();
+    });
+  });
+  input.addEventListener("input", () => {
+    state.texts[state.format] = input.value;
+    render();
+  });
+  showText.addEventListener("change", () => {
+    state.showText = showText.checked;
+    render();
+  });
+  pngBtn.addEventListener("click", () => {
+    const r = current();
+    if (r.ok) download(drawingToPng(r.drawing, scale()), fileBase(r.drawing.encoded) + ".png");
+  });
+  svgBtn.addEventListener("click", () => {
+    const r = current();
+    if (r.ok)
+      download(
+        `data:image/svg+xml;charset=utf-8,${encodeURIComponent(drawingToSvg(r.drawing, scale()))}`,
+        fileBase(r.drawing.encoded) + ".svg"
+      );
+  });
+  render();
+})();
+
+</script>
+</body>
+</html>
